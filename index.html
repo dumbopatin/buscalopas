@@ -48,6 +48,7 @@
                 <div id="user-dropdown" class="user-dropdown hidden">
                     <button class="dd-item" data-action="name" id="dd-name" type="button">👤 Nombre de usuario</button>
                     <button class="dd-item" data-action="password" id="dd-password" type="button">🔒 Crear contraseña</button>
+                    <button class="dd-item hidden" data-action="changepass" id="dd-changepass" type="button">🔑 Cambiar contraseña</button>
                     <button class="dd-item" data-action="friends" id="dd-friends" type="button">🤝 Amigos</button>
                     <button class="dd-item" data-action="info" id="dd-info" type="button">ℹ️ Info</button>
                     <button class="dd-item" data-action="lore" id="dd-lore" type="button">📜 Lore</button>
@@ -251,6 +252,22 @@
                 <input type="password" id="pass-input2" maxlength="40" placeholder="Repite la contraseña" autocomplete="new-password" name="new-password2">
                 <p id="pass-error" class="modal-error hidden"></p>
                 <button id="pass-confirm-btn" class="btn-start" type="submit">Crear cuenta</button>
+            </form>
+        </div>
+    </div>
+
+    <div id="changepass-modal" class="modal hidden">
+        <div class="modal-card">
+            <button id="changepass-close-btn" class="modal-x" type="button" title="Cerrar">✕</button>
+            <h2>🔑 Cambiar contraseña</h2>
+            <p id="changepass-desc">Escribe tu contraseña actual y la nueva.</p>
+            <form id="changepass-form" autocomplete="on" class="modal-form">
+                <input type="text" id="changepass-user" autocomplete="username" name="username" readonly tabindex="-1" class="hidden">
+                <input type="password" id="changepass-old" maxlength="40" placeholder="Contraseña actual" autocomplete="current-password" name="current-password">
+                <input type="password" id="changepass-new" maxlength="40" placeholder="Contraseña nueva" autocomplete="new-password" name="new-password">
+                <input type="password" id="changepass-new2" maxlength="40" placeholder="Repite la contraseña nueva" autocomplete="new-password" name="new-password2">
+                <p id="changepass-error" class="modal-error hidden"></p>
+                <button id="changepass-confirm-btn" class="btn-start" type="submit">Guardar</button>
             </form>
         </div>
     </div>

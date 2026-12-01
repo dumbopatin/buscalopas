@@ -255,6 +255,9 @@ window.TEXTOS = {
         nombreEnUso: 'Ese lopero ya está en uso',
         sinConexion: 'No se pudo comprobar el nombre. ¿Hay conexión?',
         cuentaCreada: 'Contraseña creada. ¡Sesión iniciada!',
+        contrasenaCambiada: 'Contraseña cambiada 🔑',
+        contrasenaActualMal: 'La contraseña actual no es correcta',
+        contrasenaIgual: 'La nueva contraseña es igual a la actual',
         cerrarSesion: '¿Cerrar sesión de {NAME}? Se limpiará la sesión y podrás entrar con otro usuario.',
         bloqueoRegistro: {
             info: '🔒 Regístrate con contraseña para ver tu info',

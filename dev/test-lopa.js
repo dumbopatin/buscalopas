@@ -1000,6 +1000,71 @@ async function runTests(browser) {
         await ctx.close();
     });
 
+    await check('Cambiar contraseña con sesión iniciada: rechaza la actual mal y guarda la nueva', async () => {
+        const h = (pw) => require('crypto').createHash('sha256').update('buscalopas::PruebaPass::' + pw).digest('hex');
+        await fetch(`${BASE}/api/score`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: 'PruebaPass', total: 10, pass: h('vieja1') })
+        });
+        const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+        await ctx.route('**supabase.co**', r => r.abort());
+        await ctx.route('**cdn.jsdelivr.net**', r => r.abort());
+        await ctx.route('**fonts.googleapis.com**', r => r.abort());
+        await ctx.route('**fonts.gstatic.com**', r => r.abort());
+        const p = await ctx.newPage();
+        await p.goto(BASE, { waitUntil: 'domcontentloaded' });
+        await p.waitForSelector('#user-modal:not(.hidden)', { timeout: 8000 });
+        await p.fill('#user-input', 'PruebaPass');
+        await p.click('#user-confirm-btn');
+        await p.waitForSelector('#name-pass-input:not(.hidden)', { timeout: 5000 });
+        await p.fill('#name-pass-input', 'vieja1');
+        await p.click('#user-confirm-btn');
+        await p.waitForFunction(() => isLoggedIn(), null, { timeout: 8000 });
+        await p.evaluate(() => closeAllModals());
+        await p.locator('#hud-user-btn').click();
+        await p.waitForSelector('#dd-changepass:not(.hidden)', { timeout: 3000 });
+        await p.locator('#dd-changepass').click();
+        await p.waitForSelector('#changepass-modal:not(.hidden)', { timeout: 3000 });
+        await p.fill('#changepass-old', 'mala999');
+        await p.fill('#changepass-new', 'nueva2');
+        await p.fill('#changepass-new2', 'nueva2');
+        await p.click('#changepass-confirm-btn');
+        await p.waitForSelector('#changepass-error:not(.hidden)', { timeout: 3000 });
+        assert(await p.evaluate(() => isLoggedIn()), 'una contraseña actual mal no debería cerrar la sesión');
+        await p.fill('#changepass-old', 'vieja1');
+        await p.click('#changepass-confirm-btn');
+        await p.waitForSelector('#changepass-modal.hidden', { state: 'attached', timeout: 4000 });
+        const stored = await p.evaluate(() => getPassHash('PruebaPass'));
+        assert(stored === h('nueva2'), 'el hash guardado no es el de la contraseña nueva');
+        const srv = await (await fetch(`${BASE}/api/player?name=PruebaPass`)).json();
+        assert(srv.pass === h('nueva2'), 'el servidor no guardó la contraseña nueva');
+        await ctx.close();
+    });
+
+    await check('Escape cierra (de uno en uno) globo, desplegable y modales', async () => {
+        await openMenu(page);
+        const vis = (sel) => page.evaluate((s) => !document.querySelector(s).classList.contains('hidden'), sel);
+        await page.locator('#hud-user-btn').click();
+        assert(await vis('#user-dropdown'), 'el desplegable no se abrió');
+        await page.keyboard.press('Escape');
+        assert(!(await vis('#user-dropdown')), 'Escape no cerró el desplegable');
+        await page.evaluate(() => { openSettingsModal(); showConfirmBubble('¿Seguro?', () => {}); });
+        await page.waitForTimeout(100);
+        assert(await vis('#settings-modal') && await vis('#confirm-bubble'), 'no se abrieron ajustes + globo');
+        await page.keyboard.press('Escape');
+        assert(!(await vis('#confirm-bubble')) && await vis('#settings-modal'), 'Escape debía cerrar primero solo el globo');
+        await page.keyboard.press('Escape');
+        assert(!(await vis('#settings-modal')), 'Escape no cerró los ajustes');
+        const r = await page.evaluate(() => {
+            openUserModal(true);
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+            const stillOpen = !document.getElementById('user-modal').classList.contains('hidden');
+            modalRequired = false; hideUserModal();
+            return stillOpen;
+        });
+        assert(r, 'Escape no debe cerrar el login obligatorio');
+    });
+
     console.log('— REVISIÓN 12/2026 (regresiones) —');
 
     await check('Seguridad: stats con HTML se convierten en números (sin XSS)', async () => {

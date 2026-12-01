@@ -95,7 +95,8 @@ const SCREENS = [
     ['amuletos-panel', {}, async p => { await p.evaluate(() => toggleHudAmuletsPanel()); }],
     ['toast', {}, async p => { await p.evaluate(() => showNotification('🎵 Canción nueva', 'Has desbloqueado "Duele el Amor"', 'Ya suena en tu iPod', 'success')); await p.waitForTimeout(400); }],
     ['confirmacion', {}, async p => { await p.evaluate(() => showConfirmBubble('¿Seguro que quieres cerrar sesión?', () => {})); }],
-    ['cambiar-pass', {}, async p => { await p.evaluate(() => openPassModal('LopataTest')); }]
+    ['cambiar-pass', {}, async p => { await p.evaluate(() => openPassModal('LopataTest')); }],
+    ['cambiar-contrasena', {}, async p => { await p.evaluate(() => openChangePassModal()); }]
 ];
 
 async function start(p, qty) {

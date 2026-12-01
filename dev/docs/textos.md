@@ -83,7 +83,7 @@ Frases de la tienda:
 ## 8) USUARIO / CONTRASEÑA (game.js:628-816 + index.html:128-141)
 - "¿Quién eres?" / "Elige tu lopero para el ranking."
 - Errores: "No se pudieron cargar los nombres" / "Escribe un nombre o genera uno" / "«X» ya tiene contraseña. Introdúcela para entrar." / "Contraseña incorrecta" / "Ese lopero ya está en uso"
-- Contraseña: "Escribe una contraseña" / "Mínimo 4 caracteres" / "Las contraseñas no coinciden" / "Este lopero ya tiene contraseña" / "No se pudo guardar. ¿Hay servidor?" / "Contraseña creada. ¡Sesión iniciada!"
+- Contraseña: "Escribe una contraseña" / "Mínimo 4 caracteres" / "Las contraseñas no coinciden" / "Este lopero ya tiene contraseña" / "No se pudo guardar. ¿Hay servidor?" / "Contraseña creada. ¡Sesión iniciada!" / Cambiar: "Contraseña cambiada 🔑" / "La contraseña actual no es correcta" / "La nueva contraseña es igual a la actual"
 - Botones desplegable (index.html:24-30): "👤 Nombre de usuario" / "🔒 Crear contraseña" / "🤝 Amigos" / "ℹ️ Info" / "🚪 Cerrar sesión" / "📜 Lore" (toast: "Lore próximamente 📜") / "📝 Notas e ideas"
 
 ## 9) AMIGOS / CHAT (game.js:1283-1490, index.html:243-301)

@@ -2522,6 +2522,9 @@ select option {
 #pass-user,
 #pass-input,
 #pass-input2,
+#changepass-old,
+#changepass-new,
+#changepass-new2,
 #name-pass-input {
     background: #0f0e17;
     border: 1px solid var(--accent-purple);
@@ -2538,6 +2541,9 @@ select option {
 #pass-user:focus,
 #pass-input:focus,
 #pass-input2:focus,
+#changepass-old,
+#changepass-new,
+#changepass-new2,
 #name-pass-input:focus {
     border-color: var(--accent-pink);
     box-shadow: 0 0 15px rgba(255, 112, 166, 0.3);

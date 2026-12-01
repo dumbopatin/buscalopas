@@ -39,10 +39,11 @@ Cartera 1M, todo desbloqueado (`applyDeityBoost`), oculto del ranking. Manda avi
 - Partida: `startGame`, `initGame`, `handleReveal`, `handleTurulo`, `winGame`, `abandonGame`, `showMenu`, `enterLuciferState`, `exitLuciferState`, `commitPlayTime`, `settleGameCounters`.
 - Reliquias: `dragonRelicReady`, `syntekRelicReady`, `positionRelicButton`, `useRelicDragon`, `useRelicSyntek`.
 - Tienda/iPod: `renderShop`, `buyShopItem`, `buyIpod`, `openShopModal`, `checkIpodTrackUnlocks`, `selectIpodTrack`.
-- Usuario: `confirmUser`, `doCreatePassword`, `doLogout`, `closeAllModals`, `openUserModal`, `handleAuthFailure`.
+- Usuario: `confirmUser`, `doCreatePassword`, `openChangePassModal`/`confirmChangePassword` (🔑 en el desplegable, solo con sesión; llama al RPC sin `sbRpc` para que una contraseña actual mal no cierre la sesión), `doLogout`, `closeAllModals`, `openUserModal`, `handleAuthFailure`.
+- Escape: `handleEscapeKey` cierra una cosa por pulsación (globo > desplegable > dragón > aviso > modal más alto > paneles); respeta el login obligatorio.
 - Chat/amigos: `loadChat`, `sendChatMessage`, `sendBroadcastMessage`, `loadFriends`, `postFriendAction`, `startRealtime`, `handleRealtimePing`.
 - Móvil: `isMobileView`, `closeMobilePanels`, `initKeyboardDetect`, `initMobileLongPress`, `applyBoardCellSize`.
 
 ## Pendientes / ideas
 Sprites de LopAmuletos: `textos.js` ya referencia `img/amulets/<id>.png` (11) y `syntek.jpg`, que aún NO existen (404; se ve el emoji). Crearlos (ver `ia-sprites.md`) y pasar `npm run imagenes -- --aplicar`.
-Tecla Escape no cierra modales; cambiar contraseña estando logueado (el RPC `bl_set_password` ya lo admite); SFX de notificaciones; balance primera compra; rediseño visual; multijugador, lista de reproducción, lobbies.
+SFX de notificaciones; balance primera compra; rediseño visual; multijugador, lista de reproducción, lobbies.

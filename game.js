@@ -327,6 +327,13 @@ const settingsMuteBtn = document.getElementById('settings-mute-btn');
 const settingsVolumeSlider = document.getElementById('settings-volume-slider');
 const settingsVolumeValueTxt = document.getElementById('settings-volume-value');
 const ddSettings = document.getElementById('dd-settings');
+const ddChangePass = document.getElementById('dd-changepass');
+const changePassModalEl = document.getElementById('changepass-modal');
+const changePassUserEl = document.getElementById('changepass-user');
+const changePassOldEl = document.getElementById('changepass-old');
+const changePassNewEl = document.getElementById('changepass-new');
+const changePassNew2El = document.getElementById('changepass-new2');
+const changePassErrorEl = document.getElementById('changepass-error');
 
 let isMuted = false;
 let previousVolume = 0.5;
@@ -1025,6 +1032,7 @@ function updateDropdown() {
     // crear contraseña ni el lore. Con nombre (aunque sin contraseña) sí.
     ddName.classList.toggle('hidden', logged || !hasName);
     ddPassword.classList.toggle('hidden', logged || !hasName);
+    if (ddChangePass) ddChangePass.classList.toggle('hidden', !logged);
     ddFriends.classList.toggle('hidden', !logged);
     ddInfo.classList.toggle('hidden', !logged);
     ddLore.classList.toggle('hidden', !hasName);
@@ -1343,6 +1351,68 @@ function offerPasswordSave(username, password, isNew) {
         form.submit();
         setTimeout(() => { if (form.parentNode) form.parentNode.removeChild(form); }, 3000);
     } catch (e) {}
+}
+
+// --- Cambiar contraseña (con la sesión iniciada) ---
+function openChangePassModal() {
+    if (!changePassModalEl || !isLoggedIn()) return;
+    const name = getUsername() || '';
+    if (changePassUserEl) changePassUserEl.value = name;
+    changePassOldEl.value = '';
+    changePassNewEl.value = '';
+    changePassNew2El.value = '';
+    changePassErrorEl.classList.add('hidden');
+    changePassModalEl.classList.remove('hidden');
+    setTimeout(() => changePassOldEl.focus(), 50);
+}
+
+function closeChangePassModal() {
+    if (changePassModalEl) changePassModalEl.classList.add('hidden');
+}
+
+function showChangePassError(msg) {
+    changePassErrorEl.textContent = msg;
+    changePassErrorEl.classList.remove('hidden');
+}
+
+let changePassBusy = false;
+async function confirmChangePassword() {
+    if (changePassBusy) return;
+    const name = getUsername();
+    if (!name || !isLoggedIn()) { closeChangePassModal(); return; }
+    const cur = changePassOldEl.value;
+    const p1 = changePassNewEl.value;
+    const p2 = changePassNew2El.value;
+    if (!cur) { showChangePassError(UI.escribeContrasena || 'Escribe una contraseña'); return; }
+    if (!p1) { showChangePassError(UI.escribeContrasena || 'Escribe una contraseña'); return; }
+    if (p1.length < 4) { showChangePassError(UI.minimo4 || 'Mínimo 4 caracteres'); return; }
+    if (p1 !== p2) { showChangePassError(UI.noCoinciden || 'Las contraseñas no coinciden'); return; }
+    if (p1 === cur) { showChangePassError(UI.contrasenaIgual || 'La nueva contraseña es igual a la actual'); return; }
+    changePassBusy = true;
+    try {
+        const oldHash = await hashPassword(name, cur);
+        const newHash = await hashPassword(name, p1);
+        if (supabaseClient) {
+            // Sin sbRpc a propósito: si la contraseña actual está mal, el
+            // servidor responde "auth" y sbRpc cerraría la sesión entera.
+            const { error } = await supabaseClient.rpc('bl_set_password', { p_name: name, p_new_pass: newHash, p_old_pass: oldHash });
+            if (error) {
+                showChangePassError(isAuthError(error) ? (UI.contrasenaActualMal || 'La contraseña actual no es correcta') : (UI.sinConexion || 'No se pudo cambiar. ¿Hay conexión?'));
+                return;
+            }
+        } else {
+            if (oldHash !== getPassHash(name)) { showChangePassError(UI.contrasenaActualMal || 'La contraseña actual no es correcta'); return; }
+            await pushPass(name, newHash);
+        }
+        rememberPassHash(name, newHash);
+        closeChangePassModal();
+        showToast(UI.contrasenaCambiada || 'Contraseña cambiada 🔑');
+        offerPasswordSave(name, p1, true);
+    } catch (e) {
+        showChangePassError(UI.sinConexion || 'No se pudo cambiar. ¿Hay conexión?');
+    } finally {
+        changePassBusy = false;
+    }
 }
 
 async function transferUserData(oldName, newName) {
@@ -5322,6 +5392,15 @@ if (ddFriends) ddFriends.addEventListener('click', openFriendsModal);
 if (ddLogout) ddLogout.addEventListener('click', logout);
 if (ddLore) ddLore.addEventListener('click', () => { closeDropdown(); openLoreModal(); });
 if (ddSettings) ddSettings.addEventListener('click', openSettingsModal);
+if (ddChangePass) ddChangePass.addEventListener('click', () => { closeDropdown(); openChangePassModal(); });
+
+// Modal de cambiar contraseña
+const changePassFormEl = document.getElementById('changepass-form');
+if (changePassFormEl) {
+    changePassFormEl.addEventListener('submit', (e) => { e.preventDefault(); confirmChangePassword(); });
+}
+const changePassCloseBtn = document.getElementById('changepass-close-btn');
+if (changePassCloseBtn) changePassCloseBtn.addEventListener('click', closeChangePassModal);
 
 // Modal de contraseña
 const passFormEl = document.getElementById('pass-form');
@@ -5385,6 +5464,7 @@ if (storyBoxEl && storyCloseBtn) {
 const CLICK_OUTSIDE_MODALS = {
     'user-modal': () => { if (!modalRequired) hideUserModal(); },
     'pass-modal': () => { passModalEl.classList.add('hidden'); hideConfirmBubble(); },
+    'changepass-modal': () => closeChangePassModal(),
     'info-modal': () => infoModalEl.classList.add('hidden'),
     'friends-modal': () => { friendsModalEl.classList.add('hidden'); hideConfirmBubble(); },
     'player-modal': () => playerModalEl.classList.add('hidden'),
@@ -5401,6 +5481,41 @@ for (const [id, closeFn] of Object.entries(CLICK_OUTSIDE_MODALS)) {
         if (e.target === el) closeFn();
     });
 }
+
+// Tecla Escape: cierra lo que esté más "encima" (una cosa por pulsación):
+// globo de confirmar > desplegable de usuario > vista del dragón > aviso >
+// el modal visible más alto (el último en el DOM) > paneles flotantes.
+// El login obligatorio (modalRequired) no se cierra: su closeFn ya lo respeta.
+function isShown(el) {
+    return !!el && !el.classList.contains('hidden');
+}
+
+function handleEscapeKey() {
+    if (isShown(confirmBubbleEl)) { hideConfirmBubble(); return true; }
+    if (isShown(userDropdownEl)) { closeDropdown(); return true; }
+    if (isShown(dragonViewEl)) { closeDragonView(); return true; }
+    if (isShown(noticeModalEl) && noticeNextBtn) { noticeNextBtn.click(); return true; }
+    const open = Object.keys(CLICK_OUTSIDE_MODALS)
+        .map(id => document.getElementById(id))
+        .filter(isShown);
+    if (open.length) {
+        // El de más abajo en el HTML es el que se pinta encima.
+        open.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1);
+        const top = open[open.length - 1];
+        CLICK_OUTSIDE_MODALS[top.id]();
+        return true;
+    }
+    const amPanel = document.getElementById('hud-amulets-panel');
+    const panelsOpen = isShown(amPanel) || isShown(chatPanelEl) || isShown(requestsDropdownEl) ||
+        (rankingPanelEl && rankingPanelEl.classList.contains('ranking-open'));
+    if (panelsOpen) { closeMobilePanels(); return true; }
+    return false;
+}
+
+document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.repeat) return;
+    if (handleEscapeKey()) e.preventDefault();
+});
 
 // Clic en el título "Buscalopas": cierra cualquier modal/globo que haya abierto
 // (tienda, notas, panel de LopAmuletos, chat...) y va al menú principal.
