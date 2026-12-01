@@ -8,10 +8,16 @@
     "jugar": "node jugar.js",
     "movil": "node preview-mobile.js",
     "deploy": "node deploy.js",
+    "capturas": "node capturas.js",
+    "imagenes": "node optimizar-imagenes.js",
     "test-lopa": "node test-lopa.js",
-    "balance": "node balance-check.js"
+    "balance": "node balance-check.js",
+    "test-sql": "node test-supabase-sql.js",
+    "test-e2e": "node test-supabase-e2e.js",
+    "probar-seguridad": "node probar-seguridad.js"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "playwright": "^1.62.1",
     "qrcode-terminal": "^0.12.0"
   }

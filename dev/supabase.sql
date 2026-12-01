@@ -138,3 +138,22 @@ end $$;
 
 alter table chat_messages replica identity full;
 alter table friend_requests replica identity full;
+
+-- ============================================================================
+-- PROTECCIÓN (12/2026): si el blindaje de dev/supabase-seguridad.sql ya está
+-- aplicado, re-ejecutar ESTE archivo no debe volver a abrir los permisos.
+-- Se quitan las políticas abiertas que acaban de crearse arriba.
+-- ============================================================================
+do $$
+begin
+    if exists (select 1 from pg_proc where proname = 'bl_auth_ok') then
+        drop policy if exists "insert_scores" on scores;
+        drop policy if exists "update_scores" on scores;
+        drop policy if exists "all_friendships" on friendships;
+        drop policy if exists "all_friend_requests" on friend_requests;
+        drop policy if exists "all_chat_messages" on chat_messages;
+        drop policy if exists "all_notes" on notes;
+        drop policy if exists "all_suggestions" on suggestions;
+        raise notice 'Blindaje detectado: permisos abiertos retirados. Ejecuta también dev/supabase-seguridad.sql para dejarlo todo al día.';
+    end if;
+end $$;

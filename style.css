@@ -3987,7 +3987,7 @@ body.syntek-immunity #board {
    dejarles hueco, y los paneles se redimensionan solos con max-height+scroll.
    En pantallas muy anchas (>=1700px) aparecen grandes en los márgenes laterales.
    ============================================================================ */
-@media (min-width: 769px) and (max-width: 1699px) {
+@media (min-width: 769px) and (hover: hover) and (max-width: 1699px), (min-width: 1101px) and (min-height: 521px) and (max-width: 1699px) {
     body {
         padding-right: 320px;
     }
@@ -4039,7 +4039,7 @@ body.syntek-immunity #board {
 
 /* Ventanas de poca altura (no caben el dealer con dragón + ranking + iPod):
    el dealer pasa a píldora compacta (sin dragón) y el ranking sube. */
-@media (min-width: 769px) and (max-height: 950px) {
+@media (min-width: 769px) and (hover: hover) and (max-height: 950px), (min-width: 1101px) and (min-height: 521px) and (max-height: 950px) {
     .hud-shop-btn {
         flex-direction: row;
         top: 200px;
@@ -4064,10 +4064,237 @@ body.syntek-immunity #board {
 
 /* Ventanas tan bajas que el ranking no cabe entre el dealer y el iPod:
    se oculta (como en móvil) en vez de quedar aplastado y pisándose. */
-@media (min-width: 769px) and (max-height: 790px) {
+@media (min-width: 769px) and (hover: hover) and (max-height: 790px), (min-width: 1101px) and (min-height: 521px) and (max-height: 790px) {
     .ranking-panel {
         display: none;
     }
+
+    /* Sin ranking a la derecha no hace falta reservarle 320px: el contenido
+       se quedaba descentrado (columna en x≈533 en vez de 683 en 1366x768). */
+    body {
+        padding-right: 20px;
+    }
+}
+
+/* ============================================================================
+   REVISIÓN UI 12/2026 — ESCRITORIO (>= 769px)
+   ============================================================================ */
+@media (min-width: 769px) and (hover: hover), (min-width: 1101px) and (min-height: 521px) {
+    /* HUD SIEMPRE en una sola fila: con muchos LopAmuletos la fila se partía
+       en dos, la barra crecía a 135px y tapaba el título y el tablero. Ahora
+       la fila de amuletos hace scroll horizontal y el botón "Lopamuletos ▾"
+       (el panel con TODOS) también se muestra en PC. */
+    .hud-header {
+        flex-wrap: nowrap;
+    }
+
+    .hud-amulets {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        min-width: 0;
+        scrollbar-width: none;
+        padding-top: 6px;
+        padding-bottom: 8px;
+        mask-image: linear-gradient(to right, #000 92%, transparent);
+        -webkit-mask-image: linear-gradient(to right, #000 92%, transparent);
+    }
+
+    .hud-amulets::-webkit-scrollbar {
+        display: none;
+    }
+
+    .hud-amulets .amu,
+    .hud-amulets .amu-upgrade {
+        flex-shrink: 0;
+    }
+
+    .hud-amulets-all {
+        display: inline-flex;
+        width: auto;
+        height: auto;
+        border-radius: 14px;
+        padding: 6px 12px;
+        font-size: 0.8em;
+        white-space: nowrap;
+        gap: 6px;
+    }
+
+    .hud-amulets-panel {
+        top: 92px;
+        left: 24px;
+        right: 24px;
+        z-index: 2650;
+    }
+
+    /* EN PARTIDA: fuera el título gigante (quedaba medio tapado por el HUD y
+       empujaba el tablero fuera de la pantalla) y el contenido arranca arriba. */
+    body.in-game > h1,
+    body.in-game > .subtitle {
+        display: none;
+    }
+
+    body.in-game {
+        justify-content: flex-start;
+        padding-top: 100px;
+    }
+
+    body.in-game .game-controls {
+        margin-bottom: 18px;
+    }
+
+    /* Botones flotantes compactos (solo icono) durante la partida: con
+       tableros 14x14/18x18 tapaban las casillas de la izquierda. */
+    body.in-game .floating-btn {
+        padding: 12px 14px;
+        font-size: 1.3em;
+        line-height: 1;
+    }
+
+    body.in-game .floating-btn .fb-label {
+        display: none;
+    }
+
+    body.in-game .floating-requests {
+        bottom: 88px;
+    }
+
+    /* Los modales quedan POR ENCIMA de la barra superior (y del DEALER, que
+       vive dentro de ella): antes el DEALER se veía encima del fondo oscuro
+       de los modales y tapaba el panel de LopAmuletos. */
+    .modal {
+        z-index: 2650;
+        padding-top: clamp(96px, 13vh, 140px);
+    }
+
+    #amulet-modal {
+        z-index: 2680;
+    }
+
+    .modal-card {
+        max-height: calc(100vh - 120px);
+        overflow-y: auto;
+    }
+
+    /* El volumen flotante (abajo-derecha) ya no se pone encima de diálogos,
+       avisos y la vista del dragón. */
+    #volume-control-floating {
+        z-index: 1750;
+    }
+
+    /* Menú en ventanas bajas: la historia se recorta (con scroll propio)
+       para que "¡DALE GAS!" quepa sin desplazar la página. */
+    body:not(.in-game) .story-box-text {
+        display: block;
+        max-height: 34vh;
+        overflow-y: auto;
+    }
+}
+
+@media (min-width: 769px) and (hover: hover) and (max-height: 950px), (min-width: 1101px) and (min-height: 521px) and (max-height: 950px) {
+    h1 {
+        font-size: 2.6em;
+    }
+
+    .subtitle {
+        margin-bottom: 14px;
+    }
+
+    /* En el menú, el nombre y la cartera ya se ven en la barra superior:
+       en ventanas bajas se quita el duplicado y se acorta la historia para
+       que "¡DALE GAS!" quepa sin hacer scroll. */
+    #menu-screen .stats-bar {
+        display: none;
+    }
+
+    body:not(.in-game) .story-box-text {
+        display: block;
+        max-height: 22vh;
+    }
+}
+
+@media (min-width: 769px) and (hover: hover), (min-width: 1101px) and (min-height: 521px) {
+    /* En partida el aviso (toast) baja a la izquierda, debajo de los
+       controles: arriba tapaba "◀ Menú Principal". */
+    body.in-game .toast {
+        top: 190px;
+    }
+
+    /* Controles de partida: la flecha ◀ hace lo mismo que "Menú Principal"
+       (sobra en PC) y los botones son algo más compactos, para que tiempo +
+       píldora de LUCIFER quepan en una fila sin pisar Menú/Reiniciar. Si aun
+       así no caben, la fila baja de línea en vez de solaparse. */
+    .game-controls .btn-menu-arrow {
+        display: none;
+    }
+
+    .game-controls .btn-secondary {
+        font-size: 1.25em;
+        padding: 14px 26px;
+    }
+
+    .game-hud-inline {
+        min-width: max-content;
+    }
+
+    .timer-big {
+        font-size: 1.9em;
+        padding: 10px 26px;
+    }
+
+    .stats-bar {
+        padding: 10px 24px;
+    }
+
+    /* Panel de TODOS los LopAmuletos en PC: tarjetas más anchas (el estado
+       salía cortado: "A…", "C…"). */
+    .hud-amulets-panel-list {
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    }
+}
+
+/* MODO LUCIFER (todas las pantallas): la píldora de turulos/LUCIFER ya no
+   se parte en tres líneas ni se agranda pisando a "Menú Principal" y a
+   "Reiniciar"; el latido es solo de brillo (sin scale) y el temblor afecta
+   solo al tablero, no a los controles. */
+#lucifer-label {
+    white-space: nowrap;
+}
+
+.game-hud-inline > * {
+    flex-shrink: 0;
+}
+
+@keyframes pulse {
+    from { box-shadow: 0 0 10px var(--accent-pink); }
+    to { box-shadow: 0 0 28px var(--accent-pink); }
+}
+
+#game-screen.lucifer-active {
+    animation: none;
+}
+
+#game-screen.lucifer-active #board {
+    animation: shake 0.2s infinite;
+}
+
+/* Accesibilidad: quien pida menos movimiento no recibe temblores ni latidos. */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
+/* Foco visible al navegar con teclado (antes los botones no lo marcaban). */
+button:focus-visible,
+select:focus-visible,
+[role="button"]:focus-visible {
+    outline: 2px solid var(--accent-cyan);
+    outline-offset: 2px;
 }
 
 /* ============================================================================
@@ -4075,7 +4302,7 @@ body.syntek-immunity #board {
    Se prioriza que el tablero y los controles de partida se vean y se jueguen
    bien. En tableros grandes (18x18) el tablero puede hacer scroll horizontal.
    ============================================================================ */
-@media (max-width: 768px) {
+@media (max-width: 768px), (hover: none) and (max-width: 1100px), (hover: none) and (max-height: 520px) {
 
     body {
         padding: 126px 10px 170px;
@@ -5134,5 +5361,165 @@ body.syntek-immunity #board {
     .ipod-panel .ipod-wheel-left,
     .ipod-panel .ipod-wheel-right {
         font-size: 0.55em;
+    }
+}
+
+/* ============================================================================
+   REVISIÓN UI 12/2026 — MÓVIL Y TABLET (misma condición que el bloque móvil)
+   Va al final para que gane a las reglas anteriores.
+   ============================================================================ */
+@media (max-width: 768px), (hover: none) and (max-width: 1100px), (hover: none) and (max-height: 520px) {
+    /* HUD: en móviles estrechos (360-375px) el dinero se salía por la derecha
+       con la fuente Orbitron. Las columnas pueden encoger y el título recorta. */
+    .hud-header {
+        grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+    }
+
+    .hud-title {
+        overflow: hidden;
+    }
+
+    .hud-amulets-all {
+        font-family: 'Rajdhani', sans-serif;
+    }
+
+    /* Amigos/Chat/Ranking: círculos de solo icono en la fila de abajo (con
+       texto tapaban el formulario del menú, casillas del tablero y la misión). */
+    .floating-btn {
+        width: 46px;
+        height: 46px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.25em;
+        line-height: 1;
+    }
+
+    .floating-btn.hidden {
+        display: none;
+    }
+
+    .floating-btn .fb-label {
+        display: none;
+    }
+
+    .floating-requests {
+        left: 64px;
+        bottom: 10px;
+    }
+
+    /* MENÚ: la historia ya no empuja selectores y "¡DALE GAS!" fuera de la
+       pantalla: se recorta con scroll propio. */
+    body:not(.in-game) .story-box-text {
+        display: block;
+        max-height: 9.5em;
+        overflow-y: auto;
+        line-height: 1.4;
+    }
+
+    /* EN PARTIDA los avisos van ABAJO (arriba tapaban ◀/Menú/Reiniciar y el
+       tiempo). Los globos de Spiz/Lucifer, encima de ellos. */
+    body.in-game .toast,
+    body.in-game .toast[data-type="lucifer"] {
+        top: auto;
+        bottom: 66px;
+    }
+
+    body.in-game .spiz-popup-left {
+        top: auto;
+        bottom: 240px;
+    }
+
+    /* Botones de cerrar con área táctil decente (antes 16-25px). */
+    .modal-x,
+    .result-close-x,
+    .chat-x,
+    .chat-back,
+    .toast-close,
+    .register-banner-close,
+    .story-close,
+    .dragon-view-close {
+        min-width: 40px;
+        min-height: 40px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .modal-x {
+        top: 4px;
+        right: 4px;
+    }
+
+    /* El ✕ ya no pisa los títulos largos de los modales. */
+    .modal-card h2 {
+        padding-left: 34px;
+        padding-right: 34px;
+    }
+
+    /* Con el chat abierto, Amigos y Ranking flotaban sobre el título: se
+       ocultan (el chat ya muestra las solicitudes de amistad). */
+    body.chat-open .floating-requests,
+    body.chat-open .floating-ranking {
+        display: none;
+    }
+
+    /* Panel de LopAmuletos: tarjetas más anchas (el estado salía "Ac…"). */
+    .hud-amulets-panel-list {
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    }
+
+    .hap-status {
+        font-size: 0.7em;
+    }
+
+    .hap-pin {
+        min-height: 32px;
+    }
+
+    /* Desplegable de Amigos: sin el título repetido, nombres que caben. */
+    .requests-dropdown .requests-title {
+        display: none;
+    }
+}
+
+/* Móviles bajos (iPhone SE, 360x640...): modales y tarjeta de resultado más
+   arriba para que botones y TOTAL quepan sin scroll escondido. */
+@media (max-width: 768px) and (max-height: 700px), (hover: none) and (max-width: 1100px) and (max-height: 700px) {
+    .modal {
+        padding-top: 112px;
+    }
+
+    #result-modal.modal-float {
+        padding-top: 20vh;
+    }
+
+    #result-modal.modal-float .result-card {
+        max-height: 66vh;
+    }
+}
+
+/* Móviles estrechos (<= 400px): el dinero del HUD se cortaba por la derecha. */
+@media (max-width: 400px) {
+    #hud-title-version {
+        display: none;
+    }
+
+    .hud-title {
+        letter-spacing: 0;
+    }
+
+    .hud-user {
+        max-width: 112px;
+        padding: 8px 10px;
+    }
+
+    #hud-user {
+        max-width: 70px;
+    }
+
+    .hud-stats {
+        gap: 8px;
     }
 }

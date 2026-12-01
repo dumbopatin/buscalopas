@@ -597,6 +597,13 @@ async function hashPassword(name, pass) {
 const STATS_KEY_PREFIX = 'buscalopas_stats_';
 let statsData = emptyStats();
 let currentGameKey = '';
+// Segundos en Lucifer de la ÚLTIMA partida: commitPlayTime pone luciferElapsed
+// a 0 antes de enseñar el resultado, y el resumen de Lucifer nunca salía.
+let lastGameLuciferElapsed = 0;
+// Entrar en Lucifer varias veces en la misma partida no vuelve a contar/recargar.
+let luciferEnteredThisGame = false;
+// La partida actual ya sumó al contador del Dragón y aún no se ha jugado.
+let relicCountedNoMove = false;
 
 function emptyStats() {
     return {
@@ -619,16 +626,16 @@ function normalizeStats(s) {
     const pinned = (Array.isArray(l.pinned) ? l.pinned : []).filter(id => ALL_AMULETS[id] || UPGRADE_IDS.includes(id)).slice(0, MAX_PINNED);
     const acquired = (l.acquired && typeof l.acquired === 'object') ? l.acquired : {};
     return {
-        games: s.games || 0,
-        wins: s.wins || 0,
-        losses: s.losses || 0,
-        bestEarning: s.bestEarning || 0,
-        spizSaved: s.spizSaved || 0,
-        timePlayed: s.timePlayed || 0,
-        luciferReached: s.luciferReached || 0,
-        luciferTime: s.luciferTime || 0,
-        turulosWins: s.turulosWins || 0,
-        correctTurulos: s.correctTurulos || 0,
+        games: safeNum(s.games),
+        wins: safeNum(s.wins),
+        losses: safeNum(s.losses),
+        bestEarning: safeNum(s.bestEarning),
+        spizSaved: safeNum(s.spizSaved),
+        timePlayed: safeNum(s.timePlayed),
+        luciferReached: safeNum(s.luciferReached),
+        luciferTime: safeNum(s.luciferTime),
+        turulosWins: safeNum(s.turulosWins),
+        correctTurulos: safeNum(s.correctTurulos),
         ipod: !!s.ipod,
         ipodTrack: (s.ipodTrack && IPOD_TRACKS.some(t => t.id === s.ipodTrack)) ? s.ipodTrack : 'cyber',
         musicTime: (s.musicTime && typeof s.musicTime === 'object') ? s.musicTime : {},
@@ -645,8 +652,25 @@ function normalizeStats(s) {
             relicGames: Math.max(0, l.relicGames || 0),
             acquired
         },
-        by: (s.by && typeof s.by === 'object') ? s.by : {}
+        by: normalizeBy(s.by)
     };
+}
+
+// Los stats vienen de la BD (escribible por cualquiera con la clave pública):
+// forzar números para que nunca se cuele HTML en los innerHTML que los pintan.
+function safeNum(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+}
+
+function normalizeBy(by) {
+    const out = {};
+    if (!by || typeof by !== 'object') return out;
+    for (const [k, v] of Object.entries(by)) {
+        if (!/^[\d.]+-\d+_\d+$/.test(k) || !v || typeof v !== 'object') continue;
+        out[k] = { g: safeNum(v.g), w: safeNum(v.w), l: safeNum(v.l) };
+    }
+    return out;
 }
 
 function readLocalStats(name) {
@@ -759,8 +783,7 @@ function recordGameResult(result, earnings = 0, spizSaved = false) {
 
 async function pushStats(name, stats) {
     if (supabaseClient) {
-        const { error } = await supabaseClient.from('scores').upsert({ name, stats }, { onConflict: 'name' });
-        if (error) throw error;
+        await sbRpc('bl_save_player', { p_name: name, p_pass: getPassHash(name) || null, p_stats: stats });
         return;
     }
     await fetch('/api/score', {
@@ -772,8 +795,8 @@ async function pushStats(name, stats) {
 
 async function pushPass(name, pass) {
     if (supabaseClient) {
-        const { error } = await supabaseClient.from('scores').upsert({ name, pass }, { onConflict: 'name' });
-        if (error) throw error;
+        // Si la cuenta ya tenía contraseña, el servidor exige la actual.
+        await sbRpc('bl_set_password', { p_name: name, p_new_pass: pass, p_old_pass: getPassHash(name) || null });
         return;
     }
     await fetch('/api/score', {
@@ -905,18 +928,19 @@ async function confirmUser() {
             // canónico de la cuenta (data.name) para entrar y verificar la
             // contraseña (el hash se calcula con el nombre real de la cuenta).
             const canonical = data.name || name;
-            if (data.pass) {
+            if (playerHasPass(data)) {
                 if (!namePassInputEl.value) {
                     showNamePasswordField(canonical);
                     showModalError(`"${canonical}" ya tiene contraseña. Introdúcela para entrar.`);
                     return;
                 }
                 const hash = await hashPassword(canonical, namePassInputEl.value);
-                if (hash !== data.pass) {
+                if (!(await verifyLogin(canonical, hash, data))) {
                     showModalError(UI.contrasenaIncorrecta || 'Contraseña incorrecta');
                     return;
                 }
                 const typedPass = namePassInputEl.value;
+                authPromptShown = false;
                 rememberPassHash(canonical, hash);
                 finishLogin(canonical);
                 offerPasswordSave(canonical, typedPass, false);
@@ -971,7 +995,7 @@ async function registerUser() {
     try {
         const data = await fetchPlayerData(name);
         if (data) {
-            showModalError(data.pass ? `"${data.name || name}" ya tiene contraseña. Entra con ella.` : 'Ese lopero ya está en uso');
+            showModalError(playerHasPass(data) ? `"${data.name || name}" ya tiene contraseña. Entra con ella.` : 'Ese lopero ya está en uso');
             return;
         }
         if (isDeity(name)) {
@@ -1041,13 +1065,15 @@ function closeAllModals() {
 
 function doLogout() {
     abandonGame();
+    // Cerrar sesión en pleno Lucifer dejaba su música sonando en el login.
+    if (isLuciferState) exitLuciferState();
     collapseVolumeControls();
     closeAllModals();
     stopChatPolling();
     stopFriendsPolling();
     stopRealtime();
     setLoggedIn(false);
-    try { sessionStorage.removeItem('buscalopas_passhash_' + (getUsername() || '').toLowerCase()); } catch (e) {}
+    forgetPassHash(getUsername());
     localStorage.removeItem(USERNAME_KEY);
     localStorage.removeItem('buscalopas_wallet');
     localStorage.removeItem('buscalopas_total');
@@ -1208,7 +1234,7 @@ async function confirmPassword() {
         if (name !== oldName) {
             const data = await fetchPlayerData(name);
             if (data) {
-                showPassError(data.pass ? (UI.yaTieneContrasena || 'Este lopero ya tiene contraseña') : (UI.nombreEnUso || 'Ese lopero ya está en uso'));
+                showPassError(playerHasPass(data) ? (UI.yaTieneContrasena || 'Este lopero ya tiene contraseña') : (UI.nombreEnUso || 'Ese lopero ya está en uso'));
                 return;
             }
         }
@@ -1222,6 +1248,19 @@ async function confirmPassword() {
 async function doCreatePassword(name, p1) {
     const oldName = getUsername();
     const hash = await hashPassword(name, p1);
+    // 1º se crea la cuenta (con su contraseña). Si el servidor la rechaza
+    // (nombre cogido, sin conexión...) no se toca nada más.
+    try {
+        await pushPass(name, hash);
+    } catch (e) {
+        if (supabaseClient) {
+            const taken = e && (e.code === '23505' || /en uso/.test(e.message || ''));
+            showPassError(taken ? (UI.nombreEnUso || 'Ese lopero ya está en uso') : (UI.sinConexion || 'No se pudo crear la cuenta. ¿Hay conexión?'));
+            return;
+        }
+    }
+    rememberPassHash(name, hash);
+    authPromptShown = false;
     if (oldName && oldName !== name) {
         try {
             const d = await fetchPlayerData(oldName);
@@ -1237,11 +1276,18 @@ async function doCreatePassword(name, p1) {
                 if (st && typeof st === 'object' && typeof st.games === 'number') statsData = normalizeStats(st);
             }
         } catch (e) {}
+        // La cartera y los stats se MUDAN a la cuenta nueva: la de invitado
+        // queda a cero. Antes se copiaban y se podía duplicar el dinero creando
+        // cuentas en cadena desde el mismo invitado. (En Supabase lo hace
+        // bl_transfer_guest de una vez; con el server local, a mano.)
         await transferUserData(oldName, name);
+        if (!supabaseClient) {
+            try { await pushWalletExact(oldName, 0); } catch (e) {}
+            try { await pushStats(oldName, emptyStats()); } catch (e) {}
+        }
+        try { localStorage.removeItem(STATS_KEY_PREFIX + oldName); } catch (e) {}
     }
     setUsername(name);
-    try { await pushPass(name, hash); } catch (e) {}
-    rememberPassHash(name, hash);
     saveStats();
     pushPlayerData(name, wallet, totalEarned).catch(() => {});
     setLoggedIn(true);
@@ -1301,36 +1347,10 @@ function offerPasswordSave(username, password, isNew) {
 
 async function transferUserData(oldName, newName) {
     if (!supabaseClient || oldName === newName) return;
+    // Lo hace el servidor (solo desde un invitado sin contraseña y con la
+    // contraseña de la cuenta nueva): amistades, solicitudes y chats.
     try {
-        const [f1, f2] = await Promise.all([
-            supabaseClient.from('friendships').select('user_a,user_b').eq('user_a', oldName),
-            supabaseClient.from('friendships').select('user_a,user_b').eq('user_b', oldName)
-        ]);
-        for (const r of [...(f1.data || []), ...(f2.data || [])]) {
-            const [x, y] = [r.user_a === oldName ? newName : r.user_a, r.user_b === oldName ? newName : r.user_b].sort();
-            if (x === y) continue;
-            await supabaseClient.from('friendships').upsert({ user_a: x, user_b: y }, { onConflict: 'user_a,user_b' });
-        }
-        const [q1, q2] = await Promise.all([
-            supabaseClient.from('friend_requests').select('from_name,to_name').eq('from_name', oldName),
-            supabaseClient.from('friend_requests').select('from_name,to_name').eq('to_name', oldName)
-        ]);
-        for (const r of [...(q1.data || []), ...(q2.data || [])]) {
-            const fn = r.from_name === oldName ? newName : r.from_name;
-            const tn = r.to_name === oldName ? newName : r.to_name;
-            if (fn === tn) continue;
-            await supabaseClient.from('friend_requests').upsert({ from_name: fn, to_name: tn }, { onConflict: 'from_name,to_name' });
-        }
-        const [c1, c2] = await Promise.all([
-            supabaseClient.from('chat_messages').select('id,user_from,user_to').eq('user_from', oldName),
-            supabaseClient.from('chat_messages').select('id,user_from,user_to').eq('user_to', oldName)
-        ]);
-        for (const m of [...(c1.data || []), ...(c2.data || [])]) {
-            await supabaseClient.from('chat_messages').update({
-                user_from: m.user_from === oldName ? newName : m.user_from,
-                user_to: m.user_to === oldName ? newName : m.user_to
-            }).eq('id', m.id);
-        }
+        await sbRpc('bl_transfer_guest', { p_old: oldName, p_new: newName, p_new_pass: getPassHash(newName) });
     } catch (e) {}
 }
 
@@ -1829,13 +1849,9 @@ async function loadSuggestionsList() {
     let list = [];
     if (supabaseClient) {
         try {
-            const { data, error } = await supabaseClient
-                .from('suggestions')
-                .select('username,note,created_at')
-                .order('created_at', { ascending: false })
-                .limit(100);
-            if (error) throw error;
-            list = data || [];
+            // Solo Lucifer puede leer el buzón (lo comprueba el servidor).
+            const me = getUsername();
+            list = (await sbRpc('bl_suggestions_list', { p_me: me, p_pass: getPassHash(me) })) || [];
         } catch (e) {}
     } else {
         try {
@@ -2035,48 +2051,11 @@ function updateFriendsUI() {
 
 async function postFriendAction(friend, action) {
     if (supabaseClient) {
+        // El servidor comprueba la contraseña y que la acción tenga sentido
+        // (p.ej. solo se acepta una solicitud que de verdad existe).
         const me = getUsername();
         try {
-            if (action === 'request') {
-                const { error } = await supabaseClient
-                    .from('friend_requests')
-                    .upsert({ from_name: me, to_name: friend }, { onConflict: 'from_name,to_name' });
-                if (error) throw error;
-            } else if (action === 'accept') {
-                const [a, b] = [me, friend].sort();
-                const { error: delErr } = await supabaseClient
-                    .from('friend_requests')
-                    .delete()
-                    .eq('from_name', friend)
-                    .eq('to_name', me);
-                if (delErr) throw delErr;
-                const { error: insErr } = await supabaseClient
-                    .from('friendships')
-                    .upsert({ user_a: a, user_b: b }, { onConflict: 'user_a,user_b' });
-                if (insErr) throw insErr;
-            } else if (action === 'decline') {
-                const { error } = await supabaseClient
-                    .from('friend_requests')
-                    .delete()
-                    .eq('from_name', friend)
-                    .eq('to_name', me);
-                if (error) throw error;
-            } else if (action === 'cancel') {
-                const { error } = await supabaseClient
-                    .from('friend_requests')
-                    .delete()
-                    .eq('from_name', me)
-                    .eq('to_name', friend);
-                if (error) throw error;
-            } else if (action === 'remove') {
-                const [a, b] = [me, friend].sort();
-                const { error } = await supabaseClient
-                    .from('friendships')
-                    .delete()
-                    .eq('user_a', a)
-                    .eq('user_b', b);
-                if (error) throw error;
-            }
+            await sbRpc('bl_friend_action', { p_me: me, p_pass: getPassHash(me), p_action: action, p_friend: friend });
             return true;
         } catch (e) {
             return false;
@@ -2223,7 +2202,7 @@ function updateRelicSyntekButton() {
 // tablero. Si están los dos activos, se apilan (uno sobre otro) sin pisarse.
 function positionRelicButton() {
     if (!relicDragonBtnEl) return;
-    if (window.innerWidth < 768) {
+    if (isMobileView()) {
         // En móvil el tablero llena el ancho: se quedan en su sitio CSS
         // (arriba a la izquierda, pequeños y apilados por CSS).
         relicDragonBtnEl.style.left = '';
@@ -2456,8 +2435,8 @@ async function openPlayerModal(name) {
         }
         info = `<div class="player-stat">💰 Total: ${formatMoney(total)}€</div>`;
         if (stats && typeof stats === 'object') {
-            info += `<div class="player-stat">🎮 Partidas: ${stats.games || 0}</div>`;
-            info += `<div class="player-stat">🏆 Victorias: ${stats.wins || 0}</div>`;
+            info += `<div class="player-stat">🎮 Partidas: ${safeNum(stats.games)}</div>`;
+            info += `<div class="player-stat">🏆 Victorias: ${safeNum(stats.wins)}</div>`;
         }
     } else {
         info = '<div class="player-stat">Sin datos guardados todavía</div>';
@@ -2791,19 +2770,10 @@ async function loadChat(withName) {
     const local = JSON.parse(localStorage.getItem(chatLocalKey(name, withName)) || '[]');
     if (supabaseClient) {
         try {
-            const [d1, d2] = await Promise.all([
-                supabaseClient.from('chat_messages')
-                    .select('user_from,user_to,text,created_at')
-                    .eq('user_from', name).eq('user_to', withName)
-                    .order('created_at', { ascending: true }).limit(200),
-                supabaseClient.from('chat_messages')
-                    .select('user_from,user_to,text,created_at')
-                    .eq('user_from', withName).eq('user_to', name)
-                    .order('created_at', { ascending: true }).limit(200)
-            ]);
-            if (d1.error) throw d1.error;
-            if (d2.error) throw d2.error;
-            const rows = [...(d1.data || []), ...(d2.data || [])].sort((x, y) => x.created_at - y.created_at);
+            // Los chats privados solo se pueden leer con la contraseña (y solo
+            // los propios): el servidor devuelve los últimos 200 en orden.
+            const data = await sbRpc('bl_chat_fetch', { p_me: name, p_pass: getPassHash(name), p_with: withName, p_limit: 200 });
+            const rows = (data || []).map(r => ({ ...r, created_at: Number(r.created_at) }));
             const remote = rows.map(r => ({ from: r.user_from, text: r.text, ts: r.created_at }));
             const merged = mergeMessages(remote, local);
             localStorage.setItem(chatLocalKey(name, withName), JSON.stringify(merged));
@@ -2832,7 +2802,7 @@ async function loadBroadcast() {
                 .order('created_at', { ascending: true })
                 .limit(200);
             if (error) throw error;
-            const remote = (data || []).map(r => ({ from: r.user_from, text: r.text, ts: r.created_at }));
+            const remote = (data || []).map(r => ({ from: r.user_from, text: r.text, ts: Number(r.created_at) }));
             const merged = mergeMessages(remote, local);
             localStorage.setItem('buscalopas_broadcast', JSON.stringify(merged));
             return merged;
@@ -2852,6 +2822,14 @@ async function refreshChat() {
     const messages = await loadChat(activeChatWith);
     if (chatInConv) setChatReadTs(activeChatWith, Date.now());
     renderChatMessages(messages);
+}
+
+function pushLocalChat(key, msg) {
+    let arr;
+    try { arr = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { arr = []; }
+    if (!Array.isArray(arr)) arr = [];
+    arr.push(msg);
+    try { localStorage.setItem(key, JSON.stringify(arr)); } catch (e) {}
 }
 
 const CHAT_MAX_LEN = 500;
@@ -2876,17 +2854,23 @@ async function sendChatMessage() {
         return;
     }
     chatInputEl.value = '';
-    const local = JSON.parse(localStorage.getItem(chatLocalKey(getUsername(), activeChatWith)) || '[]');
-    local.push({ from: getUsername(), text, ts: Date.now() });
-    localStorage.setItem(chatLocalKey(getUsername(), activeChatWith), JSON.stringify(local));
+    const me = getUsername();
+    const to = activeChatWith;
     if (supabaseClient) {
+        // Se guarda en local con la MISMA marca de tiempo que pone el servidor
+        // (antes eran dos Date.now() distintos y el mensaje salía duplicado).
         try {
-            const { error } = await supabaseClient.from('chat_messages').insert({
-                user_from: getUsername(), user_to: activeChatWith, text, created_at: Date.now()
-            });
-            if (error) throw error;
-        } catch (e) {}
+            const ts = Number(await sbRpc('bl_chat_send', { p_me: me, p_pass: getPassHash(me), p_to: to, p_text: text }));
+            pushLocalChat(chatLocalKey(me, to), { from: me, text, ts: ts || Date.now() });
+        } catch (e) {
+            if (!isAuthError(e)) {
+                chatInputEl.value = text;
+                showToast('📵 No se pudo enviar el mensaje. Prueba otra vez.');
+            }
+            return;
+        }
     } else {
+        pushLocalChat(chatLocalKey(me, to), { from: me, text, ts: Date.now() });
         await apiFetch('/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2900,17 +2884,21 @@ async function sendChatMessage() {
 // repetirlos aquí bloqueaba SIEMPRE el envío (lastChatSendAt recién puesto).
 async function sendBroadcastMessage(text) {
     chatInputEl.value = '';
-    const local = JSON.parse(localStorage.getItem('buscalopas_broadcast') || '[]');
-    local.push({ from: getUsername(), text, ts: Date.now() });
-    localStorage.setItem('buscalopas_broadcast', JSON.stringify(local));
+    const me = getUsername();
     if (supabaseClient) {
+        // Solo Lucifer puede mandar avisos (lo comprueba el servidor).
         try {
-            const { error } = await supabaseClient.from('chat_messages').insert({
-                user_from: getUsername(), user_to: BROADCAST_KEY, text, created_at: Date.now()
-            });
-            if (error) throw error;
-        } catch (e) {}
+            const ts = Number(await sbRpc('bl_chat_send', { p_me: me, p_pass: getPassHash(me), p_to: BROADCAST_KEY, p_text: text }));
+            pushLocalChat('buscalopas_broadcast', { from: me, text, ts: ts || Date.now() });
+        } catch (e) {
+            if (!isAuthError(e)) {
+                chatInputEl.value = text;
+                showToast('📵 No se pudo enviar el aviso. Prueba otra vez.');
+            }
+            return;
+        }
     } else {
+        pushLocalChat('buscalopas_broadcast', { from: me, text, ts: Date.now() });
         await apiFetch('/api/chat/broadcast', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3000,12 +2988,22 @@ function startRealtime() {
     try {
         realtimeChannel = supabaseClient.channel('buscalopas-live-' + getUsername());
         realtimeChannel
+            // Avisos de Lucifer (lo único de chat_messages que se puede leer).
             .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, (payload) => {
                 lastRealtimeEvent = Date.now();
                 handleRealtimeMessage((payload && payload.new) || {});
             })
-            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'friend_requests' }, () => {
+            // Mensajes privados: llega un "ping" (sin texto) y el mensaje se lee
+            // con la contraseña (bl_chat_fetch).
+            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_pings', filter: 'user_to=eq.' + getUsername() }, (payload) => {
                 lastRealtimeEvent = Date.now();
+                handleRealtimePing((payload && payload.new) || {});
+            })
+            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'friend_requests' }, (payload) => {
+                lastRealtimeEvent = Date.now();
+                const row = (payload && payload.new) || {};
+                // Solo las solicitudes que me envían a mí (antes sonaba con las de cualquiera).
+                if (row.to_name && row.to_name !== getUsername()) return;
                 loadFriends();
                 playMessageSound();
             })
@@ -3034,9 +3032,14 @@ function handleRealtimeMessage(row) {
     const me = getUsername();
     if (!me || !row || !row.text || !row.user_from || row.user_from === me) return;
     const kind = row.user_to === BROADCAST_KEY ? 'broadcast' : 'chat';
+    // El canal realtime recibe TODOS los INSERT de chat_messages: descartar los
+    // mensajes privados que no van dirigidos a mí (antes se colaban en mi chat).
+    if (kind === 'chat' && row.user_to !== me) return;
     const from = row.user_from;
     const key = kind === 'broadcast' ? 'buscalopas_broadcast' : chatLocalKey(me, from);
-    const msgs = JSON.parse(localStorage.getItem(key) || '[]');
+    let msgs;
+    try { msgs = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { msgs = []; }
+    if (!Array.isArray(msgs)) msgs = [];
     const ts = row.created_at || Date.now();
     if (!msgs.some(m => m && m.from === from && m.ts === ts && m.text === row.text)) {
         msgs.push({ from, text: row.text, ts });
@@ -3050,6 +3053,19 @@ function handleRealtimeMessage(row) {
         } else {
             renderChatFriends();
         }
+    }
+}
+
+async function handleRealtimePing(row) {
+    const me = getUsername();
+    if (!me || !row || row.user_to !== me || !row.user_from || row.user_from === me) return;
+    const from = row.user_from;
+    await loadChat(from);
+    renderBadges();
+    playMessageSound();
+    if (chatPanelEl && !chatPanelEl.classList.contains('hidden')) {
+        if (chatInConv && activeChatWith === from) refreshChat();
+        else renderChatFriends();
     }
 }
 
@@ -3219,6 +3235,7 @@ function checkShopUnlock(notify = true) {
 }
 
 function commitPlayTime() {
+    if (luciferElapsed > 0) lastGameLuciferElapsed = luciferElapsed;
     if (gameElapsed > 0) {
         statsData.timePlayed = (statsData.timePlayed || 0) + gameElapsed;
         statsData.luciferTime = (statsData.luciferTime || 0) + luciferElapsed;
@@ -3731,7 +3748,9 @@ function showResultAfterNotices(resultData) {
     closeInfoPopup();
     const spizInfoShown = maybeQueueSpizNotice();
     // Resumen de Lucifer SOLO la primera partida en la que ha habido Lucifer.
-    if (luciferElapsed > 0) {
+    const lucSecs = luciferElapsed > 0 ? luciferElapsed : lastGameLuciferElapsed;
+    lastGameLuciferElapsed = 0;
+    if (lucSecs > 0) {
         let luciferSeen = false;
         try { luciferSeen = !!localStorage.getItem('buscalopas_lucifer_notice'); } catch (e) {}
         if (!luciferSeen) {
@@ -3741,7 +3760,7 @@ function showResultAfterNotices(resultData) {
                 icon: '🔥',
                 title: (li.title) || '🔥 Modo Lucifer',
                 msg: (li.desc || 'Cuando el tiempo baja de 30s entras en modo Lucifer: la música cambia y los turulos correctos valen el doble de pasta.') +
-                    `<br><br>Esta partida has estado <b>${formatTimeShort(luciferElapsed)}</b> en modo Lucifer ` +
+                    `<br><br>Esta partida has estado <b>${formatTimeShort(lucSecs)}</b> en modo Lucifer ` +
                     `y tus turulos han valido <b>×${2 * (1 + 0.5 * lucLv)}</b>.`,
                 emoji: '🔥'
             });
@@ -3871,9 +3890,10 @@ async function fetchPlayerData(name) {
     if (supabaseClient) {
         // Búsqueda SIN distinguir mayúsculas: si escribes "ED" y existe "ed",
         // devuelve la fila canónica (data.name trae el nombre real).
+        // La contraseña ya NO se puede leer: solo has_pass (si tiene o no).
         const { data, error } = await supabaseClient
             .from('scores')
-            .select('name, score, total, pass, stats')
+            .select('name, score, total, has_pass, stats')
             .ilike('name', name)
             .limit(1)
             .maybeSingle();
@@ -3888,13 +3908,12 @@ async function fetchPlayerData(name) {
 
 async function pushPlayerData(name, score, total) {
     if (supabaseClient) {
-        const current = await fetchPlayerData(name);
-        const curTotal = current ? (current.total || current.score || 0) : 0;
-        const newTotal = Math.max(curTotal, Math.floor(total));
-        const { error } = await supabaseClient
-            .from('scores')
-            .upsert({ name, score: Math.floor(score), total: newTotal }, { onConflict: 'name' });
-        if (error) throw error;
+        // El servidor solo deja SUBIR el total (antes: leer + escribir, con
+        // carreras entre pestañas).
+        await sbRpc('bl_save_player', {
+            p_name: name, p_pass: getPassHash(name) || null,
+            p_score: Math.max(0, Math.floor(score)), p_total: Math.max(0, Math.floor(total))
+        });
         return;
     }
     const res = await fetch('/api/score', {
@@ -3907,10 +3926,9 @@ async function pushPlayerData(name, score, total) {
 
 async function pushWalletExact(name, wallet) {
     if (supabaseClient) {
-        const { error } = await supabaseClient
-            .from('scores')
-            .upsert({ name, score: Math.floor(wallet) }, { onConflict: 'name' });
-        if (error) throw error;
+        await sbRpc('bl_save_player', {
+            p_name: name, p_pass: getPassHash(name) || null, p_score: Math.max(0, Math.floor(wallet))
+        });
         return;
     }
     await fetch('/api/score', {
@@ -3983,12 +4001,76 @@ async function loadPlayerFromServer() {
     refreshProgressionUI();
 }
 
+// El hash de la contraseña hace de "llave" de la sesión: Supabase lo comprueba
+// en cada escritura (funciones bl_* de dev/supabase-seguridad.sql). Se guarda en
+// localStorage para que la sesión sobreviva a cerrar el navegador (antes iba en
+// sessionStorage y al volver al día siguiente ya no se podía guardar nada).
+function passHashKey(name) {
+    return 'buscalopas_passhash_' + (name || '').toLowerCase();
+}
+
 function rememberPassHash(name, hash) {
-    try { sessionStorage.setItem('buscalopas_passhash_' + (name || '').toLowerCase(), hash); } catch (e) {}
+    try { localStorage.setItem(passHashKey(name), hash); } catch (e) {}
 }
 
 function getPassHash(name) {
-    try { return sessionStorage.getItem('buscalopas_passhash_' + (name || '').toLowerCase()) || ''; } catch (e) { return ''; }
+    const k = passHashKey(name);
+    try { return localStorage.getItem(k) || sessionStorage.getItem(k) || ''; } catch (e) { return ''; }
+}
+
+function forgetPassHash(name) {
+    const k = passHashKey(name);
+    try { localStorage.removeItem(k); } catch (e) {}
+    try { sessionStorage.removeItem(k); } catch (e) {}
+}
+
+// ¿La cuenta tiene contraseña? (Supabase manda has_pass; el server local, pass)
+function playerHasPass(data) {
+    return !!(data && (data.has_pass || data.pass));
+}
+
+// Comprueba la contraseña: en Supabase la verifica el servidor (el hash ya no
+// se puede leer); con el server local de desarrollo, como siempre.
+async function verifyLogin(name, hash, data) {
+    if (supabaseClient) return (await sbRpc('bl_check_login', { p_name: name, p_pass: hash })) === true;
+    return !!data && hash === data.pass;
+}
+
+// Llamada a una función bl_* de Supabase. Si el servidor dice que la
+// contraseña no vale (sesión caducada, contraseña cambiada en otro sitio...),
+// se vuelve a pedir en vez de perder los guardados en silencio.
+async function sbRpc(fn, args) {
+    const { data, error } = await supabaseClient.rpc(fn, args);
+    if (error) {
+        if (isAuthError(error)) handleAuthFailure();
+        throw error;
+    }
+    return data;
+}
+
+function isAuthError(e) {
+    return !!e && (e.code === '28000' || e.message === 'auth');
+}
+
+let authPromptShown = false;
+function handleAuthFailure() {
+    const name = getUsername();
+    if (!name || !isLoggedIn() || authPromptShown) return;
+    authPromptShown = true;
+    forgetPassHash(name);
+    setLoggedIn(false);
+    stopRealtime();
+    updateDropdown();
+    askPasswordAgain(name, 'Por seguridad, vuelve a poner tu contraseña para seguir guardando tu partida.');
+}
+
+function askPasswordAgain(name, msg) {
+    openUserModal(false);
+    userInputEl.value = name;
+    setTimeout(() => {
+        showNamePasswordField(name);
+        showModalError(msg);
+    }, 80);
 }
 
 function syncWalletToServer() {
@@ -4042,8 +4124,11 @@ function onUserReady(goMenu = false) {
     if (goMenu) showMenu();
 }
 
+// MISMA condición que el bloque móvil de style.css: móviles, y también tablets
+// táctiles y móviles en horizontal (antes recibían el diseño de PC y se rompía).
 function isMobileView() {
-    return window.matchMedia && window.matchMedia('(max-width: 768px)').matches;
+    const mq = '(max-width: 768px), (hover: none) and (max-width: 1100px), (hover: none) and (max-height: 520px)';
+    return !!(window.matchMedia && window.matchMedia(mq).matches);
 }
 
 function updateHeroInfo() {
@@ -4056,6 +4141,7 @@ function updateHeroInfo() {
 function startGame() {
     menuScreen.classList.add('hidden');
     gameScreen.classList.remove('hidden');
+    document.body.classList.add('in-game');
     collapseVolumeControls();
     // En móvil el iPod se minimiza al entrar en el tablero (no tapa el juego);
     // el usuario puede desminimizarlo para interactuar con el reproductor.
@@ -4107,6 +4193,7 @@ function showMenu() {
 
     gameScreen.classList.remove('lucifer-active');
     gameScreen.classList.add('hidden');
+    document.body.classList.remove('in-game');
     menuScreen.classList.remove('hidden');
     closeHudAmuletsPanel();
     updateRelicDragonButton();
@@ -4118,10 +4205,14 @@ function initGame() {
     clearInterval(timerInterval);
     stopLuciferMessages();
 
-    // Mantener sonando la música actual sin reiniciarla
-    if (!isLuciferState) {
+    // Mantener sonando la música actual sin reiniciarla. Si la partida
+    // anterior acabó en Lucifer, se sale bien (antes seguía su música).
+    if (isLuciferState) {
+        exitLuciferState();
+    } else {
         playNormalMusic();
     }
+    luciferEnteredThisGame = false;
 
     if (popupTimeout) clearTimeout(popupTimeout);
     if (spizPopupEl) spizPopupEl.classList.add('hidden');
@@ -4190,8 +4281,11 @@ function initGame() {
     }
 
     updateTuruloCount();
-    if (statsData.lopa.owned.dragon) {
+    // La partida cuenta para el Dragón al empezar, pero reiniciar SIN haber
+    // jugado no vuelve a sumar (antes 3 reinicios = 3 partidas: farmeo de +50€).
+    if (statsData.lopa.owned.dragon && !relicCountedNoMove) {
         statsData.lopa.relicGames = Math.min((statsData.lopa.relicGames || 0) + 1, RELIC_DRAGON_EVERY);
+        relicCountedNoMove = true;
         saveStats();
     }
     updateRelicDragonButton();
@@ -4270,9 +4364,15 @@ function enterLuciferState() {
     startLuciferMessages();
     playLuciferMusic();
 
-    statsData.luciferReached = (statsData.luciferReached || 0) + 1;
-    checkAmuletUnlocks();
-    rechargeUltimoBaile();
+    // Se puede entrar/salir varias veces en una partida (Spiz/Subidón suben el
+    // tiempo por encima del 20%): contar, recargar y avisar SOLO la primera.
+    const firstTime = !luciferEnteredThisGame;
+    luciferEnteredThisGame = true;
+    if (firstTime) {
+        statsData.luciferReached = (statsData.luciferReached || 0) + 1;
+        checkAmuletUnlocks();
+        rechargeUltimoBaile();
+    }
 
     if (isAmuletActive('subidon') && (statsData.lopa.charges.subidon || 0) > 0) {
         statsData.lopa.charges.subidon = (statsData.lopa.charges.subidon || 0) - 1;
@@ -4288,12 +4388,14 @@ function enterLuciferState() {
     // Aviso TEMPORAL en la zona media-izquierda: no bloquea ni desenfoca,
     // la partida sigue con normalidad. Va el último para no ser tapado.
     const lucLv = statsData.lopa.levels.lucifer || 0;
-    showNotification(
-        '🔥 ¡Modo Lucifer!',
-        'La música cambia y los turulos correctos valen el doble de pasta.',
-        `Bonus de turulos en Lucifer: ×${2 * (1 + 0.5 * lucLv)}`,
-        'lucifer'
-    );
+    if (firstTime) {
+        showNotification(
+            '🔥 ¡Modo Lucifer!',
+            'La música cambia y los turulos correctos valen el doble de pasta.',
+            `Bonus de turulos en Lucifer: ×${2 * (1 + 0.5 * lucLv)}`,
+            'lucifer'
+        );
+    }
 
     renderHudAmulets();
 }
@@ -4342,6 +4444,7 @@ function stopLuciferMessages() {
 
 function startTimer() {
     gameStarted = true;
+    relicCountedNoMove = false;
     if (!isLuciferState) playNormalMusic();
 
     timerInterval = setInterval(() => {
@@ -4386,16 +4489,34 @@ function startTimer() {
 
 function sidePanelReserve() {
     const w = window.innerWidth;
-    if (w >= 769 && w < 1700) return 320;
+    if (isMobileView()) return 0;
+    // Sin ranking a la derecha (ventanas bajas) solo queda el DEALER compacto.
+    if (w < 1700) return window.innerHeight <= 790 ? 290 : 320;
     return 0;
 }
 
 function boardCellSize() {
-    const gap = 6;
-    const pad = 24;
+    const mobile = isMobileView();
+    // Deben coincidir con el CSS de #board (gap/padding): en móvil 4px/8px.
+    const gap = mobile ? 4 : 6;
+    const pad = mobile ? 16 : 24;
     const reserve = sidePanelReserve();
-    const available = Math.min(window.innerWidth - 28 - reserve, 1120) - pad - (size - 1) * gap;
-    return Math.max(26, Math.min(52, Math.floor(available / size)));
+    const sidePad = mobile ? 22 : 28;
+    const availW = Math.min(window.innerWidth - sidePad - reserve, 1120) - pad - (size - 1) * gap;
+    // El tablero también tiene que caber a lo ALTO: en escritorio (en 1366x768
+    // hasta el 9x9 se cortaba) y en móvil en horizontal. En móvil vertical se
+    // mantiene lo de siempre: manda el ancho y el 18x18 hace scroll.
+    let availH = Infinity;
+    const landscapePhone = mobile && window.innerHeight < window.innerWidth && window.innerHeight <= 520;
+    if (!mobile || landscapePhone) {
+        const bc = boardEl.parentElement;
+        const rect = bc && bc.getBoundingClientRect();
+        const top = (rect && rect.height > 0) ? rect.top + window.scrollY : (mobile ? 180 : 200);
+        availH = window.innerHeight - top - 16 - pad - (size - 1) * gap;
+    }
+    // Mínimos: en móvil el 14x14 cabe entero (~21px) en vez de cortarse.
+    const min = mobile ? (size <= 14 ? 20 : 24) : 20;
+    return Math.max(min, Math.min(52, Math.floor(Math.min(availW, availH) / size)));
 }
 
 function applyBoardCellSize() {
@@ -4463,23 +4584,18 @@ function renderBoard() {
             cell.addEventListener('click', () => handleReveal(r, c));
             cell.addEventListener('contextmenu', (e) => {
                 e.preventDefault();
-                if (isMobileView()) {
-                    // Ratón en vista móvil (ventana estrecha/escritorio): el clic
-                    // derecho pone/quita turulo (aquí no hay pulsación larga táctil).
-                    if (e.button === 2) {
-                        handleTurulo(r, c);
-                        return;
-                    }
-                    // Respaldo touch: si el navegador canceló el long-press por
-                    // pointer events (p.ej. iOS), el contextmenu nativo hace de
-                    // pulsación larga. lpHandled evita el doble toggle si el
-                    // long-press ya disparó; el click posterior se suprime.
-                    if (!lpHandled) {
-                        cancelLongPress();
-                        lpFiredCell = { r, c };
-                        lpFiredUntil = Date.now() + 2500;
-                        handleTurulo(r, c);
-                    }
+                // Si la pulsación larga táctil ya puso/quitó el turulo, el
+                // contextmenu nativo que llega detrás no debe repetirlo.
+                if (lpHandled) return;
+                // Pantalla táctil (móvil, tablet o portátil con táctil) y no es
+                // un clic derecho de ratón: respaldo de la pulsación larga (p.ej.
+                // iOS cancela los pointer events). El click posterior se suprime.
+                const touchUI = isMobileView() || (window.matchMedia && window.matchMedia('(any-pointer: coarse)').matches);
+                if (touchUI && e.button !== 2) {
+                    cancelLongPress();
+                    lpFiredCell = { r, c };
+                    lpFiredUntil = Date.now() + 2500;
+                    handleTurulo(r, c);
                     return;
                 }
                 handleTurulo(r, c);
@@ -4758,9 +4874,11 @@ function cancelLongPress() {
 function initMobileLongPress() {
     if (!boardEl) return;
     boardEl.addEventListener('pointerdown', (e) => {
-        if (!isMobileView() || e.pointerType === 'mouse') return;
         lpFiredCell = null;
         lpHandled = false;
+        // Pulsación larga = turulo en CUALQUIER pantalla táctil (antes solo
+        // con ancho <= 768px: en iPad/tablets no había forma de poner turulos).
+        if (e.pointerType === 'mouse') return;
         const pos = cellFromTarget(e.target);
         if (!pos) return;
         lpArmed = true;
@@ -5085,8 +5203,10 @@ function winGame(spizLast = false) {
     const title = spizLast ? ((TX.resultado && TX.resultado.spizGuardado) || '⚡ ¡Spiz guardado!') : ((TX.resultado && TX.resultado.victoria) || '🏆 ¡Victoria!');
     const subtitle = spizLast
         ? 'Que máquina, has aguantado sin el Spiz. Guárdatelo pa otra noche.'
-        : `${heroData[gameMode].name} ha completado la misión. Te sobraron ${timeRemaining}s.`;
-    const extra = `⏱️ Te sobraron ${timeRemaining}s de ${initialTime}s · ${size}×${size} · ${DIFF_LABELS[qualitySelect.value] || ''}`;
+        : `${heroData[gameMode].name} ha completado la misión.`;
+    // El Spiz/Subidón pueden dejar más tiempo que el inicial: "185s (180s + extra)".
+    const sobra = timeRemaining > initialTime ? `${timeRemaining}s (${initialTime}s + extra)` : `${timeRemaining}s de ${initialTime}s`;
+    const extra = `⏱️ Te sobraron ${sobra} · ${size}×${size} · ${DIFF_LABELS[qualitySelect.value] || ''}`;
     showResultAfterNotices({ title, subtitle, breakdown, spiz: spizLast, extra });
 }
 
@@ -5100,7 +5220,12 @@ function revealAllCells() {
 }
 
 startBtn.addEventListener('click', startGame);
-resetBtn.addEventListener('click', initGame);
+// Reiniciar a mitad de partida = abandonarla (cuenta como derrota, igual que
+// "Menú Principal"). Antes no contaba y servía para farmear contadores.
+resetBtn.addEventListener('click', () => {
+    if (gameStarted && !gameOver) abandonGame();
+    initGame();
+});
 backMenuBtn.addEventListener('click', showMenu);
 const backMenuArrowBtn = document.getElementById('back-menu-arrow');
 if (backMenuArrowBtn) backMenuArrowBtn.addEventListener('click', showMenu);
@@ -5749,6 +5874,11 @@ initSupabase().then(() => {
         if (name) {
             setUsername(name);
             onUserReady();
+            // Sesión iniciada de antes del blindaje (sin la "llave" guardada):
+            // se pide la contraseña una vez para poder seguir guardando.
+            if (supabaseClient && isLoggedIn() && !getPassHash(name)) {
+                setTimeout(handleAuthFailure, 600);
+            }
         } else {
             openUserModal(true);
         }

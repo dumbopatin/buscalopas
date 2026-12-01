@@ -3,11 +3,16 @@
 // Útil cuando el juego está desplegado (sin servidor local): Lucifer debe existir
 // en la tabla 'scores' con su contraseña para poder entrar.
 //
-// Uso:  node dev/setup-lucifer.js
-//       LUCIFER_PASS=otra node dev/setup-lucifer.js   (contraseña distinta)
+// Uso (con el blindaje de dev/supabase-seguridad.sql ya aplicado):
+//   Crear Lucifer (si no existe):
+//     LUCIFER_PASS=nueva-clave node dev/setup-lucifer.js
+//   CAMBIAR su contraseña (si ya existe; hace falta la actual):
+//     LUCIFER_OLD_PASS=clave-actual LUCIFER_PASS=nueva-clave node dev/setup-lucifer.js
+// OJO: el repositorio es PÚBLICO: no uses la contraseña por defecto 'lucifer'
+// en producción (cualquiera podría entrar como Lucifer y mandar avisos).
 //
-// Usa la clave anónima de config.js (la misma que el juego), así que solo
-// necesita los permisos que el propio juego ya tiene sobre 'scores'.
+// Usa la clave anónima de config.js y las funciones bl_* (comprueban la
+// contraseña en el servidor).
 
 const fs = require('fs');
 const path = require('path');
@@ -49,28 +54,34 @@ const stats = {
     by: {}
 };
 
-async function main() {
-    const url = `${SUPABASE_URL}/rest/v1/scores?on_conflict=name`;
-    const res = await fetch(url, {
+const OLD_PASS = process.env.LUCIFER_OLD_PASS || '';
+const OLD_HASH = OLD_PASS ? crypto.createHash('sha256').update(`buscalopas::${NAME}::${OLD_PASS}`).digest('hex') : null;
+
+async function rpc(fn, args) {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
         method: 'POST',
         headers: {
             apikey: SUPABASE_ANON_KEY,
             Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-            'Content-Type': 'application/json',
-            Prefer: 'resolution=merge-duplicates,return=representation'
+            'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ name: NAME, score: 0, total: 0, pass: HASH, stats })
+        body: JSON.stringify(args)
     });
-    if (!res.ok) {
-        const txt = await res.text();
-        console.error(`❌ Error ${res.status} creando Lucifer en Supabase:`);
-        console.error(txt.slice(0, 500));
+    const txt = await res.text();
+    if (!res.ok) throw new Error(`${fn}: HTTP ${res.status} ${txt.slice(0, 300)}`);
+    return txt ? JSON.parse(txt) : null;
+}
+
+async function main() {
+    if (!process.env.LUCIFER_PASS) {
+        console.error('❌ Indica la contraseña: LUCIFER_PASS=... (no uses la de por defecto en producción)');
         process.exit(1);
     }
-    const row = await res.json();
-    console.log(`✅ Lucifer creado/actualizado en Supabase (id=${row[0] ? row[0].id : '?'}).`);
-    console.log(`   Usuario: ${NAME} · Contraseña: ${PASS}`);
-    console.log('   Todos los LopAmuletos + 3 cargas + niveles 5. La cartera de 1.000.000€ se da desde el cliente.');
+    await rpc('bl_set_password', { p_name: NAME, p_new_pass: HASH, p_old_pass: OLD_HASH });
+    await rpc('bl_save_player', { p_name: NAME, p_pass: HASH, p_stats: stats });
+    console.log('✅ Lucifer creado/actualizado en Supabase.');
+    console.log('   Contraseña nueva aplicada. Todos los LopAmuletos + cargas + niveles 5.');
+    console.log('   (Si ya existía y falló con auth: pasa la actual en LUCIFER_OLD_PASS.)');
 }
 
 main().catch(e => { console.error('❌', e.message); process.exit(1); });

@@ -1,0 +1,15 @@
+# Cabeceras HTTP de Netlify (este archivo se publica con `npm run deploy`).
+# HTML/JS/CSS siguen sin caché larga (Netlify revalida siempre): un deploy nuevo
+# llega al momento. Imágenes 1 día y audio 30 días (no cambian casi nunca; si
+# se reemplaza una imagen con el mismo nombre, tarda como mucho 1 día).
+
+/*
+  X-Frame-Options: SAMEORIGIN
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+/img/*
+  Cache-Control: public, max-age=86400
+
+/audio/*
+  Cache-Control: public, max-age=2592000

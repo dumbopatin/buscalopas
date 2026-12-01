@@ -1000,6 +1000,117 @@ async function runTests(browser) {
         await ctx.close();
     });
 
+    console.log('— REVISIÓN 12/2026 (regresiones) —');
+
+    await check('Seguridad: stats con HTML se convierten en números (sin XSS)', async () => {
+        await openMenu(page);
+        const r = await page.evaluate(() => {
+            const s = normalizeStats({ games: '<img src=x onerror=alert(1)>', wins: '7', by: { '0.06-180_9': { g: 1, w: '<b>x</b>', l: 2 }, 'basura<script>': { w: 1 } } });
+            return { games: s.games, wins: s.wins, by: s.by };
+        });
+        assert(r.games === 0 && r.wins === 7, `stats no saneados: ${JSON.stringify(r)}`);
+        assert(r.by['0.06-180_9'].w === 0 && !r.by['basura<script>'], `by no saneado: ${JSON.stringify(r.by)}`);
+    });
+
+    await check('Privacidad: un mensaje privado ajeno por realtime no entra en mi chat', async () => {
+        await openMenu(page);
+        const leaked = await page.evaluate(() => {
+            const me = getUsername();
+            const key = chatLocalKey(me, 'TopUno');
+            localStorage.removeItem(key);
+            handleRealtimeMessage({ user_from: 'TopUno', user_to: 'OtroAmigo', text: 'secreto', created_at: Date.now() });
+            const msgs = JSON.parse(localStorage.getItem(key) || '[]');
+            handleRealtimeMessage({ user_from: 'TopUno', user_to: me, text: 'para mi', created_at: Date.now() + 1 });
+            const mine = JSON.parse(localStorage.getItem(key) || '[]');
+            return { leaked: msgs.length, mine: mine.length };
+        });
+        assert(leaked.leaked === 0, 'un mensaje privado de otros se guardó en mi chat');
+        assert(leaked.mine === 1, `el mensaje para mí no llegó (${leaked.mine})`);
+    });
+
+    await check('Lucifer: reentrar en la misma partida no recuenta ni recarga', async () => {
+        await openMenu(page);
+        await startGame(page);
+        const r = await page.evaluate(() => {
+            const before = statsData.luciferReached;
+            enterLuciferState(); exitLuciferState(); enterLuciferState(); exitLuciferState(); enterLuciferState();
+            const after = statsData.luciferReached;
+            exitLuciferState();
+            return { before, after };
+        });
+        assert(r.after === r.before + 1, `luciferReached ${r.before} -> ${r.after}, esperado +1`);
+    });
+
+    await check('Reiniciar a mitad de partida cuenta como derrota', async () => {
+        await openMenu(page);
+        await startGame(page);
+        const safe = await firstSafeCell(page);
+        await clickCell(page, safe.r, safe.c);
+        const before = await page.evaluate(() => ({ games: statsData.games, losses: statsData.losses }));
+        await page.locator('#reset-btn').click();
+        await page.waitForTimeout(150);
+        const after = await page.evaluate(() => ({ games: statsData.games, losses: statsData.losses }));
+        assert(after.games === before.games + 1 && after.losses === before.losses + 1, `antes ${JSON.stringify(before)} después ${JSON.stringify(after)}`);
+    });
+
+    await check('Dragón: reiniciar sin jugar no suma partidas a la reliquia', async () => {
+        await openMenu(page);
+        await page.evaluate(() => { statsData.lopa.owned.dragon = true; statsData.lopa.relicGames = 2; });
+        await startGame(page);
+        await page.locator('#reset-btn').click();
+        await page.locator('#reset-btn').click();
+        const g = await page.evaluate(() => statsData.lopa.relicGames);
+        assert(g === 3, `relicGames = ${g}, esperado 3`);
+    });
+
+    await check('Escritorio 1366x768: el tablero 18x18 cabe entero sin scroll', async () => {
+        await page.setViewportSize({ width: 1366, height: 768 });
+        try {
+            await openMenu(page);
+            await startGame(page, null, '18');
+            const r = await page.evaluate(() => {
+                const b = document.getElementById('board').getBoundingClientRect();
+                return { bottom: Math.round(b.bottom), right: Math.round(b.right), vh: innerHeight, vw: innerWidth };
+            });
+            assert(r.bottom <= r.vh && r.right <= r.vw, `tablero fuera de pantalla: ${JSON.stringify(r)}`);
+        } finally {
+            await page.setViewportSize({ width: 1920, height: 1080 });
+        }
+    });
+
+    await check('Tablet táctil (820px): diseño móvil y turulo con pulsación larga', async () => {
+        const tctx = await browser.newContext({ viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true });
+        await tctx.route('**cdn.jsdelivr.net**', r => r.abort());
+        await tctx.route('**supabase.co**', r => r.abort());
+        await tctx.route('**/api/**', apiHandler);
+        await tctx.addInitScript(({ name, statsJson }) => {
+            localStorage.setItem('buscalopas_username', name);
+            localStorage.setItem('buscalopas_loggedin', '1');
+            localStorage.setItem('buscalopas_stats_' + name, statsJson);
+            localStorage.setItem('buscalopas_volume', '0');
+        }, { name: PLAYER, statsJson: JSON.stringify(SEED_STATS) });
+        const tp = await tctx.newPage();
+        try {
+            // (en móvil el HUD solo enseña los amuletos FIJADOS: no se usa openMenu)
+            await tp.goto(BASE);
+            await tp.waitForSelector('#menu-screen:not(.hidden)');
+            assert(await tp.evaluate(() => isMobileView()), 'una tablet táctil de 820px no usa el diseño móvil');
+            await startGame(tp);
+            const cell = await firstSafeCell(tp);
+            const box = await (await cellLocator(tp, cell.r, cell.c)).boundingBox();
+            const cdp = await tctx.newCDPSession(tp);
+            const pt = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt] });
+            await tp.waitForTimeout(650);
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            await tp.waitForTimeout(150);
+            const flagged = await tp.evaluate(([r, c]) => turulos[r][c], [cell.r, cell.c]);
+            assert(flagged === true, 'la pulsación larga no puso el turulo en la tablet');
+        } finally {
+            await tctx.close();
+        }
+    });
+
     console.log('— MÚSICA —');
 
     await check('La música suena aunque el volumen esté a 0', async () => {

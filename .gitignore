@@ -25,3 +25,6 @@ tmp/
 
 # Metadatos de Windows
 *:Zone.Identifier
+
+# Capturas de UI generadas por dev/capturas.js
+dev/capturas/

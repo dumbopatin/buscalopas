@@ -395,17 +395,17 @@
 
     <button id="result-reopen-btn" class="result-reopen-btn hidden" type="button" title="Ver resultado">💰</button>
 
-    <button id="ranking-toggle-btn" class="floating-btn floating-ranking" type="button" title="Ranking">🏆 Ranking<span id="ranking-badge" class="chat-badge hidden">0</span></button>
-    <button id="requests-open-btn" class="floating-btn floating-requests hidden" type="button">🤝 Amigos<span id="requests-badge" class="chat-badge hidden">0</span></button>
+    <button id="ranking-toggle-btn" class="floating-btn floating-ranking" type="button" title="Ranking" aria-label="Ranking">🏆<span class="fb-label"> Ranking</span><span id="ranking-badge" class="chat-badge hidden">0</span></button>
+    <button id="requests-open-btn" class="floating-btn floating-requests hidden" type="button" title="Amigos" aria-label="Amigos">🤝<span class="fb-label"> Amigos</span><span id="requests-badge" class="chat-badge hidden">0</span></button>
     <div id="requests-dropdown" class="requests-dropdown hidden">
         <div class="requests-title">🤝 Amigos</div>
         <div id="requests-list" class="requests-list"></div>
         <div class="requests-add-row">
             <input id="requests-add-input" maxlength="30" placeholder="Enviar solicitud..." autocomplete="off">
-            <button id="requests-add-btn" type="button">➕</button>
+            <button id="requests-add-btn" type="button" title="Enviar solicitud" aria-label="Enviar solicitud">➕</button>
         </div>
     </div>
-    <button id="chat-open-btn" class="floating-btn floating-chat hidden" type="button">💬 Chat<span id="chat-badge" class="chat-badge hidden">0</span></button>
+    <button id="chat-open-btn" class="floating-btn floating-chat hidden" type="button" title="Chat" aria-label="Chat">💬<span class="fb-label"> Chat</span><span id="chat-badge" class="chat-badge hidden">0</span></button>
 
     <button id="relic-dragon-btn" class="relic-dragon-btn hidden" type="button" title="Carta del Dragon Narco">
         <img src="img/dragon.jpg" alt="Dragon Narco">

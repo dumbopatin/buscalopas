@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 
 const SITE_ID = '1d54bf65-79c7-4b6e-ab3f-4733ab128c27'; // buscalopas.netlify.app
-const SITE_FILES = ['index.html', 'style.css', 'game.js', 'config.js', 'textos.js', 'pwsave.html', 'vendor', 'img', 'audio'];
+const SITE_FILES = ['index.html', 'style.css', 'game.js', 'config.js', 'textos.js', 'pwsave.html', '_headers', 'vendor', 'img', 'audio'];
 const ROOT = path.join(__dirname, '..');
 const git = cmd => execSync(`git ${cmd}`, { cwd: ROOT, encoding: 'utf8' }).trim();
 
@@ -29,7 +29,10 @@ const out = fs.mkdtempSync(path.join(os.tmpdir(), 'buscalopas-deploy-'));
 try {
     // git archive saca los archivos tal cual están en el commit (finales LF).
     const tar = path.join(out, 'site.tar');
-    execSync(`git archive -o "${tar}" HEAD ${SITE_FILES.join(' ')}`, { cwd: ROOT });
+    // Solo lo que existe en ese commit (p.ej. _headers antes de commitearlo).
+    const inHead = new Set(git('ls-tree --name-only HEAD').split(/\r?\n/));
+    const files = SITE_FILES.filter(f => inHead.has(f));
+    execSync(`git archive -o "${tar}" HEAD ${files.join(' ')}`, { cwd: ROOT });
     const dir = path.join(out, 'site');
     fs.mkdirSync(dir);
     execSync(`tar -xf "${tar}" -C "${dir}"`);
