@@ -5,10 +5,13 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "jugar": "node jugar.js",
+    "movil": "node preview-mobile.js",
     "test-lopa": "node test-lopa.js",
     "balance": "node balance-check.js"
   },
   "devDependencies": {
-    "playwright": "^1.62.1"
+    "playwright": "^1.62.1",
+    "qrcode-terminal": "^0.12.0"
   }
 }

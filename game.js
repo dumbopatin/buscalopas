@@ -2896,17 +2896,9 @@ async function sendChatMessage() {
     await refreshChat();
 }
 
+// Longitud y anti-flood ya los comprueba sendChatMessage (único llamador):
+// repetirlos aquí bloqueaba SIEMPRE el envío (lastChatSendAt recién puesto).
 async function sendBroadcastMessage(text) {
-    if (text.length > CHAT_MAX_LEN) {
-        showToast(`📵 Mensaje demasiado largo (máx ${CHAT_MAX_LEN} caracteres)`);
-        return;
-    }
-    const now = Date.now();
-    if (now - lastChatSendAt < CHAT_MIN_INTERVAL_MS) {
-        showToast('📵 Un momento entre mensaje y mensaje…');
-        return;
-    }
-    lastChatSendAt = now;
     chatInputEl.value = '';
     const local = JSON.parse(localStorage.getItem('buscalopas_broadcast') || '[]');
     local.push({ from: getUsername(), text, ts: Date.now() });
