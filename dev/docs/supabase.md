@@ -13,8 +13,10 @@
   privado sin texto, filtrado por `user_to`); si no hay realtime, polling cada 10s.
 
 ## Estado del blindaje
-Preparado y probado (`npm run test-sql`, `test-e2e`, `probar-seguridad`). Aplicarlo en producción
-con los pasos de abajo si aún no se ha hecho (comprobar: `POST /rest/v1/rpc/bl_check_login` ≠ 404).
+**APLICADO en producción el 01/12/2026** (15:32) junto con el deploy del commit 01b7106.
+Copia previa de las tablas: `C:\Users\ed\Proyectos\2026\Buscalopas-copias\` (fuera del repo).
+Tests: `npm run test-sql`, `test-e2e`; prueba manual: `probar-seguridad -- --demo`.
+Los pasos de abajo quedan como referencia (o para otro proyecto de Supabase).
 
 ## Qué arregla
 

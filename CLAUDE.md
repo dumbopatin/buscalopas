@@ -21,5 +21,5 @@ Node en `C:\Program Files\nodejs` (añadir al PATH en shells de herramientas si 
 ## Claves que rompen cosas si se olvidan
 - **Móvil = `isMobileView()`** (game.js) y la MISMA media query en style.css: `(max-width: 768px), (hover: none) and (max-width: 1100px), (hover: none) and (max-height: 520px)`. Escritorio: `(min-width: 769px) and (hover: hover), (min-width: 1101px) and (min-height: 521px)`. Si se toca una, tocar las dos.
 - `body.in-game` se pone en `startGame()` / se quita en `showMenu()`.
-- Supabase está **blindado** (o pendiente de aplicar `dev/supabase-seguridad.sql`): el cliente NO escribe tablas, usa `sbRpc('bl_*')` con el hash de la contraseña (`getPassHash`). Ver `dev/docs/supabase.md`.
+- Supabase está **blindado** (aplicado 01/12/2026): el cliente NO escribe tablas, usa `sbRpc('bl_*')` con el hash de la contraseña (`getPassHash`). Ver `dev/docs/supabase.md`.
 - Tras tocar UI/lógica: `cd dev && npm run test-lopa` y `npm run capturas` (revisar `dev/capturas/`).
