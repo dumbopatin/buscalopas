@@ -44,4 +44,5 @@ Cartera 1M, todo desbloqueado (`applyDeityBoost`), oculto del ranking. Manda avi
 - Móvil: `isMobileView`, `closeMobilePanels`, `initKeyboardDetect`, `initMobileLongPress`, `applyBoardCellSize`.
 
 ## Pendientes / ideas
+Sprites de LopAmuletos: `textos.js` ya referencia `img/amulets/<id>.png` (11) y `syntek.jpg`, que aún NO existen (404; se ve el emoji). Crearlos (ver `ia-sprites.md`) y pasar `npm run imagenes -- --aplicar`.
 Tecla Escape no cierra modales; cambiar contraseña estando logueado (el RPC `bl_set_password` ya lo admite); SFX de notificaciones; balance primera compra; rediseño visual; multijugador, lista de reproducción, lobbies.
