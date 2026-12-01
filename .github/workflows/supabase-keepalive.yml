@@ -1,0 +1,37 @@
+# Mantiene despierto el proyecto gratuito de Supabase: si pasa ~7 días sin
+# actividad, Supabase lo PAUSA (y al cabo de ~90 días ya no se puede reactivar).
+# Cada 3 días hace una consulta mínima a la tabla `scores` con la clave pública
+# del juego (la misma de config.js, que ya es pública en la web).
+#
+# OJO: GitHub desactiva las tareas programadas si el repo pasa 60 días sin
+# commits. Avisa por email; se reactiva en GitHub > Actions > este workflow >
+# "Enable workflow". También se puede lanzar a mano con "Run workflow".
+name: Supabase keepalive
+
+on:
+  schedule:
+    - cron: '17 6 */3 * *'   # cada 3 días a las 06:17 UTC
+  workflow_dispatch:
+  push:                      # y una vez cuando se cambia este archivo (prueba)
+    paths:
+      - .github/workflows/supabase-keepalive.yml
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: config.js
+          sparse-checkout-cone-mode: false
+      - name: Consulta mínima a Supabase
+        run: |
+          URL=$(grep -oP "SUPABASE_URL\s*=\s*'\K[^']+" config.js)
+          KEY=$(grep -oP "SUPABASE_ANON_KEY\s*=\s*'\K[^']+" config.js)
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
+            "$URL/rest/v1/scores?select=name&limit=1" -H "apikey: $KEY")
+          echo "Supabase respondió HTTP $CODE"
+          if [ "$CODE" != "200" ]; then
+            echo "::error::Supabase no responde (HTTP $CODE). ¿Está pausado? Reactívalo en https://supabase.com/dashboard"
+            exit 1
+          fi
